@@ -1,0 +1,52 @@
+# ============================================================================
+# JobLens workspace .gitignore
+# ============================================================================
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+.venv*/
+venv/
+venv*/
+
+# --- Node / frontend build outputs ---
+node_modules/
+Frontend/dist/
+
+# --- Env & secrets — never commit; examples (!.env.example) stay tracked ---
+.env
+.env.*
+!.env.example
+
+# --- Local tooling state ---
+.opencode/
+.playwright-mcp/
+.local-run/
+
+# --- Browser automation runtime — full Chromium profile, huge + regenerable ---
+Backend/apply_agent/chrome_profile/
+Backend/apply_agent/browser_profile/
+Backend/apply_agent/runtime/
+Backend/apply_agent/bridge_runs/
+
+# --- Regenerable runtime artifacts ---
+Backend/apply_agent/screenshots/
+*.pkl
+
+# --- OS / editor junk ---
+Thumbs.db
+.DS_Store
+.vscode/
+
+# --- Runtime logs ---
+*.log
+
+# --- Local archives / scratch ---
+*.zip
+
+jd_files/

@@ -1,0 +1,79 @@
+/*
+ * JobLens design tokens (design/design-system/tokens.md → CSS variables).
+ *
+ * Tailwind v4 @theme registers token-backed utility colors (bg-canvas,
+ * text-ink, border-hairline, …). Every component must use these semantic
+ * utilities — no bare hex values in components.
+ */
+
+@theme {
+  /* ---- Brand (identity only — statuses never reuse brand palette) ---- */
+  --color-brand: #5c7057;
+  --color-brand-hover: #4b5e48;
+  --color-brand-secondary: #89a482;
+  --color-brand-accent: #acc5a6;
+  --color-brand-accent-soft: #d1edd3;
+
+  /* ---- Neutrals (light theme values; dark theme re-maps this block) ---- */
+  --color-canvas: #f8faf7;
+  --color-surface: #ffffff;
+  --color-surface-alt: #f3f6f1;
+  --color-hairline: #e2e8e0;
+  --color-hairline-strong: #c8d2c6;
+  --color-ink: #20261f;
+  --color-text-secondary: #667064;
+  --color-text-muted: #8a9388;
+  --color-scrim: rgba(32, 38, 31, 0.4);
+
+  /* ---- Semantic status ---- */
+  --color-pending: #667064;
+  --color-pending-soft: #eef1ec;
+  --color-processing: #b45309;
+  --color-processing-soft: #fef3e2;
+  --color-success: #15803d;
+  --color-success-soft: #ecfdf3;
+  --color-failed: #b91c1c;
+  --color-failed-soft: #fef2f2;
+  --color-walkin: #1d4ed8;
+  --color-walkin-soft: #eff6ff;
+
+  /* ---- Fonts ---- */
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI",
+    sans-serif;
+
+  /* ---- Radii ---- */
+  --radius-md: 8px;
+  --radius-lg: 12px;
+
+  /* ---- Elevation ---- */
+  --shadow-card: 0 1px 2px rgba(32, 38, 31, 0.06),
+    0 4px 12px rgba(32, 38, 31, 0.06);
+  --shadow-popover: 0 4px 6px -2px rgba(32, 38, 31, 0.05),
+    0 12px 24px -6px rgba(32, 38, 31, 0.12);
+  --shadow-overlay: 0 24px 64px rgba(32, 38, 31, 0.24);
+
+  /* ---- Motion ---- */
+  --motion-fast: 150ms;
+  --motion-base: 200ms;
+  --motion-slow: 240ms;
+  --motion-ease: cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* Runtime (non-theme) layering + motion vars */
+:root {
+  --z-header: 100;
+  --z-drawer: 200;
+  --z-scrim: 190;
+  --z-popover: 300;
+  --z-toast: 400;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

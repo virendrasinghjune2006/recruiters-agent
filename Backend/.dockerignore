@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+tests/
+apply_agent/
+apply_agent/chrome_profile/
+apply_agent/browser_profile/
+apply_agent/screenshots/
+*.log
+jd_files/
+*.db
+.env
+.env.*
+!.env.example

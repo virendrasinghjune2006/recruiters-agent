@@ -1,0 +1,88 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Backend
+    services:
+      # Real PostgreSQL for the migration step (idempotence proof) and
+      # any DB-backed checks. Application tests themselves run on
+      # in-memory SQLite databases created by the test suites.
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: joblens
+          POSTGRES_PASSWORD: joblens
+          POSTGRES_DB: joblens
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U joblens -d joblens"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      # Migrations run against the CI service database. This also proves
+      # a fresh database reaches the current schema from checked-in
+      # migrations only.
+      JOB_SCRAPER_DATABASE_URL: postgresql+psycopg://joblens:joblens@localhost:5432/joblens
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: Backend/requirements-dev.txt
+
+      - name: Install dependencies (pinned lock set)
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-dev.txt
+          python -m pip check
+
+      - name: Apply migrations to a fresh database
+        run: python -m alembic upgrade head
+
+      - name: Reapply migrations (idempotence check)
+        run: python -m alembic upgrade head
+
+      - name: Syntax/import check
+        run: |
+          python -m compileall -q .
+          python -c "import app; print('backend imports ok')"
+
+      - name: Test
+        run: python -m pytest tests job_intelligence/tests Scraper/tests -q
+
+  frontend:
+    name: Frontend
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: Frontend/package-lock.json
+      - name: Install
+        run: npm ci
+      - name: Typecheck and build
+        run: npm run build
+      - name: Lint (fail on errors)
+        run: npm run lint

@@ -1,0 +1,14 @@
+# local state never commit
+runtime/
+browser_profile/
+chrome_profile/
+chrome_profile_legacy/
+bridge_runs/
+screenshots/
+__pycache__/
+profile.json
+results.jsonl
+_secrets.json
+_jwt.txt
+_agentpw.txt
+_mcp_token.txt

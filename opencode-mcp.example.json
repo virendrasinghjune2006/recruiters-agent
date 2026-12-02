@@ -1,0 +1,11 @@
+{
+  "mcp": {
+    "joblens": {
+      "type": "remote",
+      "url": "http://127.0.0.1:8000/mcp",
+      "headers": {
+        "Authorization": "Bearer mcp_REPLACE_WITH_TOKEN_FROM_THE/MCP_PAGE"
+      }
+    }
+  }
+}

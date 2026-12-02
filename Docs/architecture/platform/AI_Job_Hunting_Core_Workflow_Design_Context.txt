@@ -1,0 +1,1036 @@
+AI JOB HUNTING AUTOMATION PLATFORM — CORE BUSINESS WORKFLOW DESIGN CONTEXT
+
+Purpose of this document
+------------------------
+This document is the shared context for designing the core business workflows of the AI Job Hunting Automation Platform.
+
+The goal is NOT to implement anything yet. The goal is to discuss, challenge, refine, and finally lock the business workflow for each point independently.
+
+The user will discuss each point with a separate chat/agent. After each discussion, the resulting design/context will be brought back and consolidated into the main architecture.
+
+IMPORTANT:
+- Database/schema architecture is currently LOCKED/FROZEN.
+- Existing schema decisions should not be casually changed during workflow discussions.
+- If a workflow exposes a genuine schema gap, record it as a future schema change candidate. Do not immediately redesign the DB.
+- Authentication and authorization enforcement are intentionally DEFERRED.
+- API architecture is already defined and uses NO /v1 prefix.
+- Hard DELETE operations are not part of Phase 1A.
+- We are now focusing primarily on BUSINESS LOGIC and WORKFLOWS.
+- Infrastructure, workers, browser architecture, integrations, dashboard, etc. will be designed after the core workflows are understood.
+- The system will be divided into multiple business parts instead of one giant autonomous job-hunting agent.
+
+============================================================
+SYSTEM OBJECTIVE
+============================================================
+
+Build a low-cost personal AI recruitment automation platform that can:
+
+1. Discover software/IT job openings primarily from job portals.
+2. Normalize and store canonical job opportunities.
+3. Resolve the company associated with each job.
+4. Reuse existing company/contact information when available.
+5. Research unknown or insufficiently-known companies and discover legitimate public recruitment contacts.
+6. Match jobs against the candidate profile/preferences.
+7. Decide which opportunities should be pursued.
+8. Automate online job applications through a browser agent.
+9. Detect and separately manage walk-in opportunities.
+10. Contact relevant recruiters/HR through legitimate channels.
+11. Track follow-ups and recruitment lifecycle.
+12. Eventually provide hiring-market analysis, notifications, dashboard and chatbot/control-plane functionality.
+
+PRIMARY DESIGN PRINCIPLE:
+Job portals are the PRIMARY job-opening discovery source.
+Company websites and LinkedIn/search are primarily ENRICHMENT/RESEARCH sources, especially for company identity and contact discovery.
+
+============================================================
+IMPORTANT AGENT ARCHITECTURE
+============================================================
+
+There are initially TWO major AI agents.
+
+AGENT 1 — COMPANY RESEARCH / CONTACT DISCOVERY AGENT
+-----------------------------------------------------
+Purpose:
+- Research a company when it is missing from the DB or its information is insufficient/stale.
+- Search multiple permitted public sources.
+- Establish the canonical company identity.
+- Collect company information.
+- Discover relevant recruitment contacts.
+- Cross-check information.
+- Assign confidence.
+- Return structured research results for persistence.
+
+Potential sources:
+- Job portals
+- LinkedIn
+- Company website
+- Search engines
+- Public recruitment pages
+- Public company information
+- Other permitted public sources
+
+It is NOT primarily responsible for finding jobs.
+
+AGENT 2 — APPLICATION AGENT
+---------------------------
+Purpose:
+- Complete an online job application after the business logic has decided that the job should be pursued.
+- Open the relevant application URL.
+- Understand the application page/form.
+- Fill candidate information.
+- Select/upload the correct resume.
+- Answer application questions according to approved candidate data/rules.
+- Validate the form.
+- Submit.
+- Capture confirmation/result.
+- Report failure or blocked/unsupported flows.
+
+It is NOT responsible for deciding whether a job is worth applying to.
+
+============================================================
+BROWSER AUTOMATION
+============================================================
+
+Initial architectural assumption:
+
+Use ONE reusable browser automation capability, most likely Playwright.
+
+The browser automation layer should provide mechanical capabilities such as:
+- open browser/page
+- navigate
+- inspect page
+- extract information
+- click
+- fill
+- select
+- upload
+- scroll
+- wait
+- screenshot/evidence capture
+- close
+
+Business agents decide WHAT should be done.
+Browser automation decides HOW the browser performs it.
+
+Initial assumption:
+One browser automation implementation should be sufficient for:
+- company research
+- public web search
+- data collection
+- job application submission
+
+Do not prematurely split this into multiple browser engines. If later analysis proves one browser layer cannot safely/supportably handle all workflows, design additional browser capabilities then.
+
+============================================================
+DATABASE BASELINE — DO NOT REDESIGN DURING THIS STAGE
+============================================================
+
+The DB/schema phase is considered complete and frozen for now.
+
+Canonical domains currently include:
+
+DISCOVERY
+- companies
+- company_sources
+- jobs
+- job_sources
+- walkin_drives
+- discovery_runs
+
+CANDIDATE
+- candidate_profiles
+- candidate_skills
+- candidate_preferences
+- resumes
+
+ENGAGEMENT
+- contacts
+- applications
+- application_events
+
+AGENT
+- agent_runs
+- agent_actions
+- chat_sessions
+- chat_messages
+- chat_tool_calls
+
+CONFIGURATION
+- automation_settings
+- notification_settings
+
+AUTHENTICATION MODEL EXISTS BUT ENFORCEMENT IS DEFERRED
+- users
+- tokens
+
+Important schema principles already decided:
+- Internal PKs are INTEGER IDENTITY.
+- External platform IDs remain separate.
+- Canonical jobs are separate from source listings.
+- One canonical job can have multiple job_sources.
+- Company/contact information is persisted and reused.
+- Walk-ins are first-class opportunities.
+- Application state is stored in applications.
+- Application history is stored in application_events.
+- Agent execution is represented by agent_runs and agent_actions.
+- No hard-delete API/workflow in Phase 1A.
+- PostgreSQL is the integrity authority.
+- SQLAlchemy ORM and repository/service architecture are already defined.
+- Authentication/authorization is not enforced yet.
+
+Do NOT introduce a new queue table, new enum, new table, or new ownership model merely because it seems convenient during workflow design. Record such changes separately as candidates for later schema revision.
+
+============================================================
+CORE BUSINESS PARTS
+============================================================
+
+The application is intentionally divided into multiple business capabilities.
+
+01. JOB DISCOVERY & EXTRACTION
+02. COMPANY RESOLUTION
+03. COMPANY RESEARCH / CONTACT DISCOVERY
+04. JOB QUALIFICATION & CANDIDATE MATCHING
+05. APPLICATION DECISION WORKFLOW
+06. APPLICATION AGENT WORKFLOW
+07. RECRUITER CONTACT SELECTION
+08. OUTREACH WORKFLOW
+09. FOLLOW-UP / RECRUITMENT LIFECYCLE
+10. WALK-IN WORKFLOW
+11. HIRING ANALYSIS — DEFERRED FOR LATER
+12. DAILY RECRUITMENT PIPELINE / REPORTING
+13. FAILURE / RECOVERY / HUMAN APPROVAL
+
+Point 11 is intentionally deferred. Do not design it now unless explicitly requested.
+
+============================================================
+01 — JOB DISCOVERY & EXTRACTION
+============================================================
+
+Purpose:
+Find actual job openings primarily from job portals.
+
+Primary sources:
+- LinkedIn
+- Naukri
+- Indeed
+- Other permitted job portals
+
+Important change from the earlier architecture:
+We do NOT need to proactively crawl every company website to find jobs.
+
+Reason:
+Companies generally publish openings through job portals, so job portals should be the main job-discovery layer.
+
+Responsibilities:
+- Search configured job portals.
+- Extract job listings.
+- Normalize listing data.
+- Identify company name.
+- Capture source URL/platform/external ID.
+- Detect whether a listing is a walk-in.
+- Deduplicate against existing jobs/source listings.
+- Create/update canonical Job + JobSource records.
+- Pass discovered jobs into Company Resolution.
+- Do not perform deep company research here.
+
+Questions to resolve:
+- Search strategy and queries.
+- Search frequency.
+- Portal-specific extraction.
+- Pagination.
+- Duplicate handling.
+- Missing fields.
+- Stale/closed jobs.
+- Walk-in detection.
+- Source confidence.
+- Whether/when a source listing updates a canonical job.
+- What qualifies as a new job.
+- What happens when the same job appears on multiple portals.
+- What happens when company identity is ambiguous.
+
+Expected conceptual output:
+Normalized job opportunity + source information + resolved/partially resolved company identity.
+
+============================================================
+02 — COMPANY RESOLUTION
+============================================================
+
+Purpose:
+Determine which canonical company owns a discovered job.
+
+Input:
+A normalized job extracted from a job portal.
+
+Basic flow:
+
+Job
+→ Extract company name
+→ Search companies DB
+→ Determine whether a matching company exists
+→ Either reuse existing company or trigger Company Research
+
+CASE A — COMPANY EXISTS
+- Reuse canonical company.
+- Use existing company ID.
+- Load existing company/contact information as needed.
+- Do not unnecessarily research the company every time.
+
+CASE B — COMPANY DOES NOT EXIST
+- Trigger Company Research / Contact Discovery Agent.
+- Research company identity and public information.
+- Create canonical company.
+- Save discovered company sources.
+- Save relevant contacts.
+- Attach the job to the newly resolved company.
+
+CASE C — COMPANY EXISTS BUT INFORMATION IS INSUFFICIENT/STALE
+- Potentially trigger enrichment/research.
+- Exact freshness/research thresholds need to be designed.
+
+Questions to resolve:
+- How company matching works.
+- Name normalization.
+- Domain matching.
+- LinkedIn/company URL matching.
+- Multiple companies with similar names.
+- Confidence thresholds.
+- When to create a new company.
+- When to enrich an existing company.
+- How conflicts between sources are resolved.
+
+============================================================
+03 — COMPANY RESEARCH / CONTACT DISCOVERY
+============================================================
+
+Purpose:
+Research an unknown or insufficiently-known company and discover useful recruitment contacts.
+
+Agent behavior:
+
+Input:
+- company name from job listing
+- known job information
+- source URL
+- any existing partial company information
+
+Research:
+- job portal references
+- LinkedIn
+- official company website
+- search engines
+- public recruitment pages
+- other permitted public sources
+
+Output:
+Company identity/enrichment + contact information.
+
+Potential company information:
+- canonical name
+- official website
+- domain
+- location
+- company type
+- industry
+- description
+- LinkedIn
+- other verified source information
+
+Potential contacts:
+- HR
+- Recruiter
+- Talent Acquisition
+- Hiring Manager
+- Founder
+- Other relevant public recruitment contact
+
+Important:
+The agent should not blindly save the first email/phone/name found.
+
+It should:
+- cross-check company identity
+- verify relationship between contact and company where possible
+- prefer recruitment-relevant contacts
+- assign confidence
+- preserve source/provenance
+- avoid fabricating contact details
+- avoid collecting private or inappropriate personal information
+
+Questions to resolve:
+- Exact research workflow.
+- Search depth.
+- Source priority.
+- Contact ranking.
+- Contact verification.
+- Confidence calculation.
+- Multiple contacts.
+- Duplicate contacts.
+- Stale contacts.
+- What qualifies as sufficient research.
+- When the agent gives up.
+- Human approval requirements for uncertain results.
+
+============================================================
+04 — JOB QUALIFICATION & CANDIDATE MATCHING
+============================================================
+
+Purpose:
+Determine whether a discovered job is relevant to the candidate.
+
+Inputs:
+- Job
+- Company
+- CandidateProfile
+- CandidateSkills
+- CandidatePreferences
+- Resume(s)
+
+Potential dimensions:
+- role/title
+- technical skills
+- experience
+- location
+- remote preference
+- employment type
+- salary
+- company type
+- candidate role preference
+- minimum match score
+- other eligibility requirements
+
+Expected result:
+- match score
+- qualification decision
+- reasons/evidence
+- possible rejection reasons
+
+Important:
+Matching is a business decision, not a browser-agent decision.
+
+Questions to resolve:
+- Rule-based vs LLM-assisted matching.
+- Scoring model.
+- Hard disqualifiers.
+- Soft preferences.
+- Missing information handling.
+- Salary unknown handling.
+- Experience mismatch handling.
+- Location mismatch handling.
+- Resume selection.
+- Explainability.
+- Re-evaluation when job/candidate data changes.
+
+============================================================
+05 — APPLICATION DECISION WORKFLOW
+============================================================
+
+Purpose:
+Decide whether and under what conditions a qualified job should proceed to application.
+
+Possible states/decisions:
+- discovered
+- qualified
+- ready to apply
+- requires approval
+- manual
+- auto apply
+- rejected/not pursued
+
+Existing application architecture includes:
+- ApplicationStatus
+- ApplicationMethod
+- ApplicationMode
+- match_score snapshot
+- application_url
+- selected_resume
+- application events
+
+Automation settings already conceptually support:
+- approval-required
+- auto
+- manual
+- auto-apply enable/disable
+- minimum match score
+- daily application limits
+
+Questions to resolve:
+- When an Application record is created.
+- Qualification → application transition.
+- Approval rules.
+- Auto-apply rules.
+- Daily limits.
+- Duplicate application prevention.
+- Resume selection.
+- Unsupported job/application handling.
+- Jobs requiring manual user intervention.
+- When application execution may start.
+- Human approval checkpoints.
+
+IMPORTANT:
+The business layer decides WHETHER to apply.
+The Application Agent decides HOW to execute the application.
+
+============================================================
+06 — APPLICATION AGENT WORKFLOW
+============================================================
+
+Purpose:
+Execute an online application through browser automation.
+
+Input:
+- Application
+- Job
+- Candidate profile
+- Selected resume
+- Application URL
+- Approved execution mode
+
+Conceptual flow:
+
+Application requested
+→ validate application state
+→ validate application URL
+→ validate resume
+→ start agent execution
+→ browser opens URL
+→ inspect page
+→ understand form
+→ fill candidate fields
+→ upload resume
+→ answer questions
+→ validate form
+→ submit
+→ capture confirmation
+→ update application
+→ create application events
+→ finish AgentRun
+
+Potential agent actions already envisioned:
+- NAVIGATE
+- INSPECT_PAGE
+- CLICK
+- FILL_FIELD
+- SELECT_OPTION
+- UPLOAD_FILE
+- ANSWER_QUESTION
+- SCROLL
+- WAIT
+- VALIDATE_FORM
+- SUBMIT_APPLICATION
+- CAPTURE_CONFIRMATION
+- STOP
+
+Questions to resolve:
+- How the agent understands arbitrary forms.
+- Candidate-data grounding.
+- What questions it may answer automatically.
+- What questions require approval.
+- Handling unknown questions.
+- Captcha/anti-bot handling.
+- Login-required applications.
+- Unsupported portals.
+- File upload.
+- Confirmation detection.
+- Failure classification.
+- Retry policy.
+- Idempotency/duplicate submission prevention.
+- Evidence/screenshot policy.
+- Sensitive data handling.
+
+Never allow the agent to invent candidate facts.
+
+============================================================
+07 — RECRUITER CONTACT SELECTION
+============================================================
+
+Purpose:
+Choose the best available contact for a job/company before outreach.
+
+Input:
+- company
+- job
+- available contacts
+- contact confidence
+- contact type
+- previous outreach history (when available)
+
+Potential priority:
+1. recruiter directly associated with role
+2. talent acquisition
+3. HR
+4. hiring manager
+5. founder/other appropriate contact
+
+Questions to resolve:
+- Contact ranking.
+- Role relevance.
+- Confidence threshold.
+- Duplicate contact handling.
+- Multiple contacts for same company.
+- Contact cooldowns.
+- Previous outreach handling.
+- When no suitable contact exists.
+- Whether contact discovery should be triggered again.
+
+============================================================
+08 — OUTREACH WORKFLOW
+============================================================
+
+Purpose:
+Contact relevant recruiters/HR after job discovery/application according to defined rules.
+
+Potential channels:
+- Email
+- WhatsApp
+- Other legitimate channels later
+
+Conceptual flow:
+
+Qualified/Applied job
+→ resolve company
+→ select contact
+→ prepare message
+→ validate channel
+→ send or request approval
+→ record result
+→ schedule follow-up
+
+Important separation:
+Company Research Agent discovers WHO to contact.
+Outreach workflow decides WHAT/WHEN/HOW to contact.
+
+Questions to resolve:
+- Trigger conditions.
+- Whether outreach occurs before or after application.
+- Email vs WhatsApp selection.
+- Message personalization.
+- Candidate information allowed in messages.
+- Approval mode.
+- Rate limits.
+- Duplicate prevention.
+- Contact cooldown.
+- Failed delivery.
+- Response tracking.
+- Opt-out handling.
+- Outreach history.
+
+Do not design unrestricted/spam behavior. Outreach should be controlled, auditable and based on legitimate contact information and defined limits.
+
+============================================================
+09 — FOLLOW-UP / RECRUITMENT LIFECYCLE
+============================================================
+
+Purpose:
+Manage the opportunity after application/outreach.
+
+Potential lifecycle:
+
+Application submitted
+→ acknowledgement
+→ assessment
+→ interview
+→ offer
+
+or:
+
+Application submitted
+→ rejection
+
+Potential information sources:
+- recruitment email
+- recruiter response
+- application portal status
+- manual user update
+- future integrations
+
+Questions to resolve:
+- Follow-up timing.
+- Number of follow-ups.
+- Stop conditions.
+- Recruiter response handling.
+- Email classification.
+- Assessment detection.
+- Interview detection.
+- Offer detection.
+- Rejection detection.
+- User notification.
+- Application status transitions.
+- Manual override.
+- Stale applications.
+
+The database already separates:
+- current Application status
+- immutable ApplicationEvent history
+
+============================================================
+10 — WALK-IN WORKFLOW
+============================================================
+
+Purpose:
+Treat walk-in drives as first-class recruitment opportunities separate from normal online applications.
+
+Walk-ins may be detected during job discovery/extraction.
+
+Possible flow:
+
+Job portal
+→ listing extraction
+→ detect walk-in
+→ extract event details
+→ normalize
+→ store WalkinDrive
+→ candidate qualification
+→ daily report/alert
+→ user attends
+
+Information may include:
+- company
+- related job (optional)
+- title
+- event date
+- start/end time
+- venue
+- address
+- city/state/pincode
+- eligibility
+- required documents
+- registration URL
+- recruiter/contact information
+- source URL
+
+Important:
+A walk-in does NOT automatically go to the online Application Agent.
+
+If an online registration/application also exists, that should be treated as a separate application path.
+
+Questions to resolve:
+- Walk-in detection.
+- Date/time normalization.
+- Duplicate walk-in detection.
+- Cancellation detection.
+- Status transitions.
+- Candidate eligibility.
+- Alerts.
+- Registration handling.
+- Relationship to a canonical Job.
+
+============================================================
+11 — HIRING ANALYSIS
+============================================================
+
+DEFERRED FOR LATER.
+
+Do NOT design this now unless explicitly requested.
+
+Future possibilities:
+- companies hiring frequently
+- technology demand
+- role demand
+- location trends
+- salary trends
+- hiring frequency
+- walk-in trends
+- company hiring behavior
+- recruiter activity
+
+This is intentionally postponed until the core recruitment pipeline is stable.
+
+============================================================
+12 — DAILY RECRUITMENT PIPELINE / REPORTING
+============================================================
+
+Purpose:
+Produce a useful daily view of recruitment opportunities and activity.
+
+Potential inputs:
+- newly discovered jobs
+- qualified jobs
+- applications
+- walk-ins
+- recruiter contacts
+- outreach
+- follow-ups
+- interviews
+- assessments
+- failures requiring attention
+
+Possible daily output:
+- relevant new jobs
+- jobs ready to apply
+- applications completed
+- applications needing approval
+- walk-ins today/upcoming
+- recruiter contacts available
+- follow-ups due
+- interviews/assessments
+- failures/manual actions required
+
+Questions to resolve:
+- Exact daily report contents.
+- Ordering/prioritization.
+- Match-score threshold.
+- Walk-in urgency.
+- Whether daily report triggers applications.
+- Telegram notification behavior.
+- User action links.
+- Frequency.
+- Report vs alert distinction.
+
+Important:
+Reporting should consume business state; it should not duplicate business logic.
+
+============================================================
+13 — FAILURE / RECOVERY / HUMAN APPROVAL
+============================================================
+
+Purpose:
+Define what happens when automation cannot safely continue.
+
+Potential failure categories:
+
+DISCOVERY
+- portal unavailable
+- extraction failed
+- malformed listing
+- ambiguous company
+
+COMPANY RESEARCH
+- company cannot be identified
+- conflicting company identities
+- no trustworthy contact found
+- low-confidence contact
+
+MATCHING
+- insufficient candidate data
+- insufficient job data
+- ambiguous qualification
+
+APPLICATION
+- invalid URL
+- application page unavailable
+- unsupported form
+- login required
+- captcha/anti-bot
+- unknown question
+- resume upload failure
+- submission failure
+- confirmation not detected
+
+OUTREACH
+- invalid email
+- failed delivery
+- unavailable contact
+- duplicate outreach
+- channel unavailable
+
+LIFECYCLE
+- conflicting status
+- unclear email
+- ambiguous recruiter response
+
+For each failure, determine:
+- retry?
+- skip?
+- mark failed?
+- request user approval?
+- request manual intervention?
+- record evidence?
+- notify user?
+- permanently stop?
+
+Important principle:
+Automation should fail safely rather than invent information or perform an uncertain action.
+
+============================================================
+CROSS-CUTTING BUSINESS PRINCIPLES
+============================================================
+
+1. JOB-FIRST DISCOVERY
+Jobs come primarily from job portals. Company research is secondary enrichment.
+
+2. CANONICAL DATA
+Multiple listings for the same real job should converge on one canonical Job where appropriate, with separate source records.
+
+3. COMPANY REUSE
+Do not repeatedly research companies that are already sufficiently represented in the DB.
+
+4. COMPANY RESEARCH ON DEMAND
+Research unknown or insufficient companies when necessary.
+
+5. CONTACT DATA IS REUSABLE
+Once a legitimate contact is discovered and persisted, later jobs from the same company can reuse it.
+
+6. AGENTS HAVE NARROW RESPONSIBILITIES
+Company Research Agent researches companies/contacts.
+Application Agent executes applications.
+
+7. BUSINESS LOGIC OWNS DECISIONS
+Agents should not independently decide business policies such as whether to apply, who to spam, or what candidate facts to invent.
+
+8. BROWSER IS A SHARED CAPABILITY
+Prefer one browser automation engine initially.
+
+9. HUMAN APPROVAL IS A FIRST-CLASS CONTROL
+Some actions should require approval depending on automation settings, confidence and risk.
+
+10. NO INVENTED DATA
+Agents must ground candidate facts and company/contact information in available evidence.
+
+11. AUDITABILITY
+Important automated actions and state changes must be traceable.
+
+12. IDEMPOTENCY
+Especially important for applications and outreach. Crashes must not accidentally produce duplicate submissions/messages.
+
+13. RATE LIMITS AND SAFETY
+Automation must respect source/platform constraints and configured limits.
+
+14. SEPARATE CURRENT STATE FROM HISTORY
+Current status belongs to current domain record.
+Historical transitions belong to immutable event records where applicable.
+
+15. SCHEMA IS CURRENTLY FROZEN
+Workflow discussions can identify future schema changes, but do not casually modify the database design during this phase.
+
+============================================================
+HOW TO DISCUSS EACH POINT
+============================================================
+
+For each point, the discussion should answer:
+
+A. PURPOSE
+What business problem does this part solve?
+
+B. INPUTS
+What information enters the workflow?
+
+C. TRIGGER
+What causes the workflow to start?
+
+D. PROCESS
+What exact steps happen?
+
+E. DECISION POINTS
+Where does the system make decisions?
+
+F. AI/AGENT ROLE
+What should AI decide/reason about?
+
+G. DETERMINISTIC LOGIC
+What should ordinary application code decide?
+
+H. EXTERNAL SYSTEMS
+What external services/sites/channels are involved?
+
+I. OUTPUT
+What does the workflow produce?
+
+J. STATE CHANGES
+Which business state changes?
+
+K. FAILURE CASES
+What can go wrong?
+
+L. RETRY/RECOVERY
+What happens after failure?
+
+M. HUMAN APPROVAL
+Where must the user intervene?
+
+N. IDEMPOTENCY
+How do we avoid duplicate operations?
+
+O. OBSERVABILITY/AUDIT
+What should be recorded?
+
+P. BOUNDARIES
+What should this workflow explicitly NOT do?
+
+Q. HANDOFF
+What does the next workflow receive?
+
+R. FUTURE EXTENSION
+What should remain extensible without overengineering Phase 1A?
+
+============================================================
+DESIRED FINAL ARCHITECTURE PROCESS
+============================================================
+
+Discuss one business part at a time.
+
+Example:
+
+Point 01 — Job Discovery
+→ discuss
+→ challenge assumptions
+→ define workflow
+→ define decisions
+→ finalize
+→ mark LOCKED
+
+Then move to Point 02.
+
+After all core workflows are designed:
+
+Core Workflows
+→ reconcile together
+→ identify cross-workflow conflicts
+→ identify genuine schema gaps
+→ update schema if necessary
+→ design worker/job execution
+→ design agent architecture
+→ design browser automation
+→ design integrations
+→ design scheduling
+→ design notifications
+→ design dashboard/chatbot
+→ implementation plan
+
+The main architecture should be compiled only after the individual discussions are brought back together.
+
+============================================================
+CURRENT FROZEN ARCHITECTURAL DIRECTION
+============================================================
+
+The system is NOT:
+
+"One AI agent that finds jobs, researches companies, applies, emails recruiters, and manages everything."
+
+The system IS:
+
+"Multiple business workflows coordinated by deterministic services, with narrowly scoped AI agents and shared browser automation."
+
+High-level:
+
+Job Portals
+→ Job Discovery
+→ Job Extraction/Normalization
+→ Company Resolution
+→ Company Research if needed
+→ Job Qualification
+→ Application Decision
+→ Application Agent
+→ Outreach
+→ Follow-up/Lifecycle
+
+Parallel path:
+
+Job Discovery
+→ Walk-in Detection
+→ Walk-in Qualification
+→ User Notification
+
+Shared capabilities:
+
+Browser Automation
+LLM/AI
+Search
+Email
+WhatsApp
+Notifications
+Scheduling
+
+Database:
+
+Canonical source of persisted business state.
+
+END OF CONTEXT

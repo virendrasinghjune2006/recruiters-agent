@@ -1,0 +1,176 @@
+# JobLens implementation manifest.
+# Status values: pending | in_progress | done | verified
+# Stitch screens referenced by ID; superseded drafts are excluded (see design/screens/README.md).
+
+base:
+  backend: http://localhost:8000
+  frontend: http://localhost:5173
+  screen_source: design/screens/README.md
+  api_source: Docs/api/api-contract.md
+
+modules:
+  - module: dashboard
+    page: overview
+    route: /
+    stitch_screen: 4ff9207adee44be29809de8f5e9387fa
+    stitch_variants:
+      loading: 2240f08d3ec24b2b81e23cec9cb7dea1
+      error: 9595e24326c848f7bb7c1bcf04a44591
+    responsive_variants:
+      mobile: 6a5c477e8760441ea430f3c8c3ecfc61
+    endpoints:
+      - GET /jobs/stats
+      - GET /jobs/analysis/stats
+      - GET /jobs(pagination facets for derived charts/skills/recent)
+    endpoints_actual:
+      - GET /jobs/stats
+      - GET /jobs/analysis/stats
+      - GET /jobs
+    actions: [refresh]
+    states: [loading, error, live]
+    status: verified
+
+  - module: jobs
+    page: job-explorer
+    route: /jobs
+    stitch_screen: c38a02cbfffe410ba2ce93df9b3e1e9b
+    stitch_variants:
+      loading: 0e95436bc5a04c5e9abfea82888490e8
+      empty: eb4615e91b5641d783b6037fee1ad596
+    responsive_variants:
+      tablet: 6732282df2b84d6faa853058e9706b64
+      mobile: cab95ae72532455989e71824fd4c44d7
+      mobile_filters: 7fa95ef7019b416f809ba5acf3f72fe0
+    endpoints:
+      - GET /jobs(items + filters + pagination)
+      - GET /jobs/{job_id}(preview pane)
+    actions: [search, filter, clear-filters, pagination, select, mark-applied, mark-walkin]
+    states: [loading, empty, error, selected, filters]
+    status: verified
+
+  - module: jobs
+    page: job-detail
+    route: /jobs/:id
+    stitch_screen: ad04236b8c3145808a35da55d025d700
+    responsive_variants:
+      mobile: 4f2995d5908d4d2096173a530ed355f8
+    endpoints:
+      - GET /jobs/{job_id}
+      - GET /jobs/{job_id}/analysis
+      - PATCH /jobs/{job_id}/applied
+      - PATCH /jobs/{job_id}/walkin
+      - POST /jobs/{job_id}/analysis/reset
+      - DELETE /jobs/{job_id}
+    actions: [mark-applied, mark-walkin, open-original, copy-link, retry-analysis, delete]
+    states: [loading, not-found, processing, failed, applied]
+    status: verified
+
+  - module: analysis
+    page: operations-center
+    route: /analysis
+    stitch_screen: ff4d72dacd7f400e9e5535fe1153ebdc
+    stitch_variants:
+      empty: bdbdbd87382e4c5ba7a2c28973a3a06b
+    responsive_variants:
+      mobile: 62e85f5be08c491e9ccedde4ac80d90e
+    endpoints:
+      - GET /jobs/analysis/stats
+      - GET /jobs(analysis_status filter + pagination)
+      - GET /jobs/{job_id}(inspect)
+      - GET /jobs/{job_id}/analysis(status detail on rows)
+      - POST /jobs/{job_id}/analysis/reset
+    actions: [filter-queue, retry-reset, inspect]
+    states: [loading, empty, processing(pulse), failed, completed]
+    status: verified
+
+  - module: skills
+    page: skills-and-tags
+    route: /skills
+    stitch_screens:
+      skills_view: 8f21fe24faa849528a20ebcdc488dedf
+      tags_view: 28e6e063b5da439d83f45175e4fc2fda
+    endpoints:
+      - GET /jobs(page_size=100, successive pages) → client-side skills[]/tags[] aggregation
+    actions: [filter-skills, sort, explore-jobs(?skill= / ?tag=), switch-tab]
+    states: [loading, empty]
+    limitation: no backend master list endpoints; aggregation is client-side (documented)
+    status: verified
+
+  - module: runs
+    page: scraper-runs
+    route: /runs
+    stitch_screen: 427c35deb7fe437085efba699a36c3ef
+    stitch_variants:
+      empty: c403134249d446dfa845f84ecd28529b
+    responsive_variants:
+      mobile: cba8a50b5cce4e4d89c78d7aecfe646f
+    endpoints:
+      - GET /worker/runs
+      - GET /worker/runs/{run_id}
+      - POST /worker/scrape
+    actions: [run-scrape, inspect-run, expand-errors]
+    states: [loading, empty, running, failed, completed]
+    warning: POST /worker/scrape is synchronous and may take minutes
+    status: verified
+
+  - module: settings
+    page: settings
+    route: /settings
+    stitch_screen: c4669fe85a86427596fbb9cd57699024
+    endpoints: []
+    actions: [local-preferences(light-first, density, motion)]
+    states: [static, prepare-only]
+    status: verified
+
+  - module: mcp
+    page: mcp-servers
+    route: /mcp
+    stitch_screen: 96220db3355d440da9e3e5002dd5dcd0
+    responsive_variants:
+      mobile: 721683fc2c85483a9e6f23f377ad1684
+    endpoints:
+      - GET /mcp/servers (introspected MCP server + tool metadata, Docs/api/api-contract §11b)
+    endpoints_actual:
+      - GET /mcp/servers
+    actions: [copy-url, expand-instructions]
+    states: [loading, empty, error, backend-down(global banner), fallback-manual-copy]
+    limitation: >
+      Live MCP connection status is not shown — the /mcp surface is MCP
+      protocol, not REST, and the UI must not fake a health probe. The
+      protocol version is session-negotiated, so no version chip is displayed.
+    status: verified
+
+overlays:
+  - page: command-palette
+    stitch_screen: d182fb5b1cc1458e935929765d2e9f75
+    trigger: Ctrl/Cmd+K (also top-bar button)
+    endpoints:
+      - GET /jobs?search=…for job results)
+    actions: [navigate-all-routes, refresh-data, run-scrape, open-filters]
+    status: verified
+
+  - page: notification-center
+    stitch_screen: 4accaa00ed0b494ba79c181ac7bf7a14
+    trigger: top-bar bell
+    endpoints: []
+    limitation: no backend notification API; local prepared state only (documented)
+    sources:
+      - derived live events: run status changes, analysis status changes
+    status: verified
+
+backend_mods:
+  - changed: added explicit operation_id to all 15 routes in Backend/app.py
+    reason: stable clean operation IDs for generated/typed API hooks (task §4.1)
+    verified: /openapi.json exposes 15 unique operation_ids, no duplicates
+  - changed: mounted the MCP server (Backend/mcp.py) into the FastAPI app
+      at /mcp via streamable_http_app() + session_manager lifespan, and added
+      the introspection endpoint GET /mcp/servers (operation_id get_mcp_servers)
+      plus real description/instructions on the MCPServer
+    reason: MCP was previously unreachable while the REST API ran (two
+      processes contending for :8000); serving both from one process matches
+      Backend/tests/manual_mcp_client.py and gives the frontend a single configured
+      origin. GET /mcp/servers keeps tool metadata out of frontend hard-coding.
+    verified: |
+      health 200; GET /mcp/servers returns 1 server/12 real tools; MCP
+      handshake + tools/list + list_jobs call verified live via
+      Backend/tests/manual_mcp_client.py (total 131); pytest 36 passed.

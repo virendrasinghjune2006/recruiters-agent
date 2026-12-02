@@ -1,0 +1,102 @@
+# JobLens backend — single authoritative dependency manifest.
+#
+# Supported Python: 3.12.x (verified on CPython 3.12.6).
+#
+# Clean-install (documented command):
+#     python -m venv .venv-clean
+#     .venv-clean/Scripts/activate          # Windows
+#     python -m pip install -e ".[dev]"
+#     python -c "import fastapi, sqlalchemy, psycopg, mcp, jwt, argon2, dotenv; print('backend imports ok')"
+#
+# The web service runs as bare top-level modules from this folder
+# (uvicorn app:app with Backend/ as the working directory). This install
+# therefore declares the importable package directories it owns so an
+# editable install puts `shared`, `auth`, `core`, `Scraper`,
+# `job_intelligence`, `resumes`, and `operations` on the path. The
+# top-level entry modules (`app.py`, `mcp.py`) stay cwd-relative on
+# purpose: `mcp.py` shares its name with the `mcp` SDK package and must
+# keep shadowing it only inside this folder, never site-wide.
+#
+# Run the app:
+#     python -m uvicorn app:app --host 127.0.0.1 --port 8000
+#
+# Apply database migrations (see Docs/operations/database-migrations.md):
+#     python -m alembic upgrade head
+
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "joblens-backend"
+version = "0.1.0"
+description = "JobLens backend: FastAPI REST API, MCP Streamable HTTP server, job scraper, and job intelligence."
+requires-python = ">=3.12,<3.14"
+
+dependencies = [
+    # Web API + transport
+    "fastapi>=0.115,<2",
+    "uvicorn>=0.34,<1",
+    "pydantic>=2.9,<3",
+    "email-validator>=2.0",              # pydantic EmailStr in auth request schemas
+    # Database
+    "sqlalchemy>=2.0.36,<3",
+    "psycopg[binary]>=3.2,<4",          # driver for postgresql+psycopg:// URLs
+    "alembic>=1.14,<2",                  # versioned schema migrations
+    # MCP (Streamable HTTP server transport; code targets SDK 2.x)
+    "mcp>=2.0,<3",
+    # Auth
+    "PyJWT>=2.10,<3",
+    "argon2-cffi>=23.1",
+    # Configuration
+    "python-dotenv>=1.0",
+    # HTTP clients / scraping
+    "httpx>=0.27",                       # used directly and by TestClient
+    "requests>=2.32",
+    "beautifulsoup4>=4.12",
+    # Resume extraction
+    "python-docx>=1.1.2",
+    "pypdf>=5.0",
+    # Job intelligence providers
+    "google-genai>=1.0",
+    "groq>=0.23",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3",
+    "asgi-lifespan>=2.1",                # lifespan-aware ASGI transport for MCP integration tests
+]
+# The apply agent is NOT part of the web deployment artifact. It is an
+# operator/worker desktop runtime that drives real Chrome (CDP) with a
+# local browser profile. Install it only on an operator machine:
+#     python -m pip install -e ".[apply-agent]"
+apply-agent = [
+    "playwright>=1.49",
+    "anthropic>=0.40",
+]
+
+[tool.setuptools]
+# Explicit package list (namespace packages included; `tests`, `apply_agent`,
+# data dirs, and the collided-name entry modules are intentionally excluded).
+packages = [
+    "shared",
+    "auth",
+    "core",
+    "Scraper",
+    "job_intelligence",
+    "job_intelligence.contracts",
+    "job_intelligence.parsing",
+    "job_intelligence.providers",
+    "job_intelligence.stages",
+    "job_intelligence.storage",
+    "job_intelligence.support",
+    "job_intelligence.workers",
+    "resumes",
+    "operations",
+]
+
+[tool.pytest.ini_options]
+# Empty on purpose: pytest rootdir/testpaths come from the CLI
+# (`pytest Backend/tests Backend/job_intelligence/tests Backend/Scraper/tests`)
+# so a stray `pytest` at the repo root does not silently run a partial suite.

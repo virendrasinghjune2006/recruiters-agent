@@ -1,0 +1,30 @@
+{
+  "hashtags": [
+    "jobs",
+    " hiring",
+    "recruitment",
+    "careers",
+    "jobsearch",
+    "techjobs",
+    "softwareengineer",
+    "data scientist",
+    "product manager",
+    "ui ux designer"
+  ],
+  "monitor_config": {
+    "check_interval_minutes": 60,
+    "max_posts_per_scan": 50,
+    "include_replies": false,
+    "include_articles": true,
+    "contact_keywords": [
+      "contact",
+      "hire",
+      "recruiter",
+      "apply",
+      "email",
+      "message"
+    ]
+  },
+  "needs_human_default": true,
+  "source": "linkedin_hashtags"
+}
