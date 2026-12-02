@@ -1,33 +1,45 @@
-# Render Blueprint for the JobLens backend, database, and frontend.
-# Configure all `sync: false` values in the Render dashboard.
+# Render Blueprint for the Recruiter Agent (JobLens) stack.
+#
+# The React static site is the single public origin. Its rewrite rules proxy
+# the API paths to the FastAPI service, so the browser sees one origin and
+# the HttpOnly refresh cookie works without cross-site cookie settings.
+#
+# Values marked `sync: false` are entered once in the Render dashboard when
+# the Blueprint is created (secrets are never committed to this file).
 
 services:
   - type: web
-    name: joblens-backend
+    name: recruiters-agent-api
     runtime: python
     plan: free
+    region: oregon
     rootDir: Backend
-    buildCommand: "python -m pip install -r requirements.txt"
-    preDeployCommand: "python -m migrations.bootstrap && python -m alembic upgrade head"
-    startCommand: "gunicorn app:app -w 4 -k uvicorn.workers.UvicornWorker --bind 0.0.0.0:$PORT"
+    buildCommand: "python -m pip install --upgrade pip && python -m pip install -r requirements.txt"
+    # preDeployCommand is paid-plan only, so migrations run in startCommand.
+    startCommand: "python -m migrations.bootstrap && python -m alembic upgrade head && gunicorn app:app -w 2 -k uvicorn.workers.UvicornWorker --bind 0.0.0.0:$PORT"
     healthCheckPath: /health
     envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.6
       - key: APP_ENV
         value: production
-      - key: JOB_SCRAPER_DATABASE_URL
-        fromDatabase:
-          name: joblens-db
-          property: connectionString
-      - key: JWT_SECRET
-        sync: false
       - key: JWT_ISSUER
         value: joblens
+      - key: JWT_SECRET
+        generateValue: true
+      # Neon (or any external Postgres) connection string.
+      - key: JOB_SCRAPER_DATABASE_URL
+        sync: false
+      # Public origin of the static site (the browser's origin).
       - key: JOB_SCRAPER_CORS_ORIGINS
-        sync: false
+        value: https://recruiters-agent-web.onrender.com
+      # The proxy may forward either host, so allow both.
       - key: MCP_ALLOWED_HOSTS
-        sync: false
+        value: recruiters-agent-web.onrender.com,recruiters-agent-api.onrender.com
       - key: AUTH_COOKIE_DOMAIN
-        sync: false
+        value: recruiters-agent-web.onrender.com
+      - key: AUTH_COOKIE_SAMESITE
+        value: lax
       - key: RATE_LIMIT_AUTH
         value: "10"
       - key: RATE_LIMIT_MCP
@@ -42,20 +54,52 @@ services:
         sync: false
 
   - type: web
-    name: joblens-frontend
+    name: recruiters-agent-web
     runtime: static
     plan: free
+    region: oregon
     rootDir: Frontend
     buildCommand: "npm ci && npm run build"
     staticPublishPath: dist
     envVars:
+      # Empty = same origin; the rewrite rules below proxy to the API.
       - key: VITE_API_BASE_URL
-        sync: false
-      - key: VITE_MCP_URL
-        sync: false
-
-databases:
-  - name: joblens-db
-    databaseName: joblens
-    user: joblens
-    plan: free
+        value: ""
+    routes:
+      - type: rewrite
+        source: /api/*
+        destination: https://recruiters-agent-api.onrender.com/api/*
+      - type: rewrite
+        source: /analysis
+        destination: https://recruiters-agent-api.onrender.com/analysis
+      - type: rewrite
+        source: /analysis/*
+        destination: https://recruiters-agent-api.onrender.com/analysis/*
+      - type: rewrite
+        source: /health
+        destination: https://recruiters-agent-api.onrender.com/health
+      - type: rewrite
+        source: /jobs
+        destination: https://recruiters-agent-api.onrender.com/jobs
+      - type: rewrite
+        source: /jobs/*
+        destination: https://recruiters-agent-api.onrender.com/jobs/*
+      - type: rewrite
+        source: /mcp
+        destination: https://recruiters-agent-api.onrender.com/mcp
+      - type: rewrite
+        source: /mcp/*
+        destination: https://recruiters-agent-api.onrender.com/mcp/*
+      - type: rewrite
+        source: /resumes
+        destination: https://recruiters-agent-api.onrender.com/resumes
+      - type: rewrite
+        source: /resumes/*
+        destination: https://recruiters-agent-api.onrender.com/resumes/*
+      - type: rewrite
+        source: /worker/*
+        destination: https://recruiters-agent-api.onrender.com/worker/*
+      # SPA fallback.
+      - type: rewrite
+        source: /*
+        destination: /index.html
